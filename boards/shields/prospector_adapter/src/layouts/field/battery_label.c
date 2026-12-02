@@ -16,16 +16,23 @@ static sys_slist_t widgets = SYS_SLIST_STATIC_INIT(&widgets);
 
 static uint8_t battery_levels[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
 static bool connected[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
+static bool charging[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
+
+/* A charging half's number is green; the label recolours it. */
+#define CHARGING_COLOR "6EF09A"
 
 static void update_label_text(lv_obj_t *label) {
-    static char buf[32];
+    static char buf[64];
     char *ptr = buf;
 
     for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
         if (i > 0) {
             *ptr++ = '/';
         }
-        if (connected[i]) {
+        if (connected[i] && charging[i]) {
+            ptr += snprintf(ptr, sizeof(buf) - (ptr - buf), "#" CHARGING_COLOR " %d#",
+                            battery_levels[i]);
+        } else if (connected[i]) {
             ptr += snprintf(ptr, sizeof(buf) - (ptr - buf), "%d", battery_levels[i]);
         } else {
             *ptr++ = '-';
@@ -46,12 +53,14 @@ static void refresh_all_widgets(void) {
 struct peripherals_state {
     uint8_t level[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
     bool connected[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
+    bool charging[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
 };
 
 static void peripherals_update_cb(struct peripherals_state state) {
     for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
         battery_levels[i] = state.level[i];
         connected[i] = state.connected[i];
+        charging[i] = state.charging[i];
     }
     refresh_all_widgets();
 }
@@ -64,6 +73,7 @@ static struct peripherals_state get_peripherals_state(const zmk_event_t *eh) {
     for (uint8_t i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
         zmk_split_central_get_peripheral_battery_level(i, &state.level[i]);
         state.connected[i] = prospector_peripheral_connected(i);
+        state.charging[i] = prospector_peripheral_charging(i);
     }
 
     return state;
@@ -81,6 +91,7 @@ int zmk_widget_battery_label_init(struct zmk_widget_battery_label *widget, lv_ob
     lv_obj_set_style_text_letter_space(widget->obj, -1, 0);
     lv_obj_set_style_text_color(widget->obj, lv_color_white(), 0);
     lv_obj_set_style_bg_opa(widget->obj, LV_OPA_TRANSP, 0);
+    lv_label_set_recolor(widget->obj, true);
 
     for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
         battery_levels[i] = 0;

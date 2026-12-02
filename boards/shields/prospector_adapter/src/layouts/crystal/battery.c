@@ -15,7 +15,9 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #include <zmk/display.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/battery_state_changed.h>
+#include <zmk/events/split_central_status_changed.h>
 #include <zmk/events/usb_conn_state_changed.h>
+#include <zmk/prospector/peripheral_status.h>
 #include <zmk/split/central.h>
 #include <zmk/usb.h>
 
@@ -100,8 +102,11 @@ void peripheral_battery_get_state(const zmk_event_t *eh) {
     for (uint8_t i = 0; i < ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT; i++) {
         uint8_t level = 0;
         zmk_split_central_get_peripheral_battery_level(i, &level);
-        battery_states[i + SOURCE_OFFSET] =
-            (battery_state_t){.level = level, .usb_present = false};
+        /* A charging half shows the bolt, as the dongle's own battery does on USB. */
+        battery_states[i + SOURCE_OFFSET] = (battery_state_t){
+            .level = level,
+            .usb_present = prospector_peripheral_connected(i) && prospector_peripheral_charging(i),
+        };
     }
 }
 
@@ -119,7 +124,8 @@ void central_battery_get_state(const zmk_event_t *eh) {
 
 battery_state_t *battery_get_state(const zmk_event_t *eh) {
     peripheral_battery_get_state(eh);
-    if (as_zmk_peripheral_battery_state_changed(eh) == NULL)
+    if (as_zmk_peripheral_battery_state_changed(eh) == NULL &&
+        as_zmk_split_central_status_changed(eh) == NULL)
         central_battery_get_state(eh);
     return battery_states;
 }
@@ -128,6 +134,7 @@ ZMK_DISPLAY_WIDGET_LISTENER(widget_battery, battery_state_t *,
                             battery_update_cb, battery_get_state)
 
 ZMK_SUBSCRIPTION(widget_battery, zmk_peripheral_battery_state_changed);
+ZMK_SUBSCRIPTION(widget_battery, zmk_split_central_status_changed);
 
 #if IS_ENABLED(CONFIG_PROSPECTOR_CRYSTAL_SHOW_DONGLE_BATTERY)
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)

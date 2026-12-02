@@ -13,3 +13,9 @@
 void prospector_peripheral_status_set(uint8_t slot, bool connected);
 
 bool prospector_peripheral_connected(uint8_t slot);
+
+/* Record whether a peripheral is charging (zmk-split-esb reports it), then
+ * raise split_central_status_changed so battery widgets redraw. */
+void prospector_peripheral_charging_set(uint8_t slot, bool charging);
+
+bool prospector_peripheral_charging(uint8_t slot);

@@ -16,6 +16,7 @@ static sys_slist_t widgets = SYS_SLIST_STATIC_INIT(&widgets);
 struct battery_update_state {
     uint8_t source;
     uint8_t level;
+    bool charging;
 };
 
 struct connection_update_state {
@@ -42,7 +43,13 @@ static void set_battery_bar_value(lv_obj_t *widget_obj, struct battery_update_st
     lv_bar_set_value(bar, state.level, LV_ANIM_ON);
     lv_label_set_text_fmt(num, "%d", state.level);
 
-    if (state.level < 20) {
+    /* Charging is green, and outranks low. */
+    if (state.charging) {
+        lv_obj_set_style_bg_color(bar, lv_color_hex(0x2E9E58), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_grad_color(bar, lv_color_hex(0x5EDC8A), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(0x123D22), LV_PART_MAIN);
+        lv_obj_set_style_text_color(num, lv_color_hex(0x6EF09A), 0);
+    } else if (state.level < 20) {
         lv_obj_set_style_bg_color(bar, lv_color_hex(0xD3900F), LV_PART_INDICATOR);
         lv_obj_set_style_bg_grad_color(bar, lv_color_hex(0xE8AC11), LV_PART_INDICATOR);
         lv_obj_set_style_bg_color(bar, lv_color_hex(0x6E4E07), LV_PART_MAIN);
@@ -95,22 +102,26 @@ static void set_battery_bar_connected(lv_obj_t *widget_obj, struct connection_up
 struct peripherals_state {
     uint8_t level[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
     bool connected[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
+    bool charging[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
 };
 
 /* What's on screen, so unchanged peripherals don't restart their fades. */
 static int16_t drawn_level[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
 static int8_t drawn_connected[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
+static int8_t drawn_charging[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
 
 static void peripherals_update_cb(struct peripherals_state state) {
     for (uint8_t i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
-        bool level_changed = drawn_level[i] != state.level[i];
+        bool level_changed =
+            drawn_level[i] != state.level[i] || drawn_charging[i] != state.charging[i];
         bool connected_changed = drawn_connected[i] != state.connected[i];
         struct zmk_widget_battery_bar *widget;
 
         SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
             if (level_changed) {
-                set_battery_bar_value(widget->obj, (struct battery_update_state){i, state.level[i]},
-                                      widget->initialized);
+                set_battery_bar_value(
+                    widget->obj, (struct battery_update_state){i, state.level[i], state.charging[i]},
+                    widget->initialized);
             }
             if (connected_changed) {
                 set_battery_bar_connected(
@@ -121,6 +132,7 @@ static void peripherals_update_cb(struct peripherals_state state) {
 
         drawn_level[i] = state.level[i];
         drawn_connected[i] = state.connected[i];
+        drawn_charging[i] = state.charging[i];
     }
 }
 
@@ -132,6 +144,7 @@ static struct peripherals_state get_peripherals_state(const zmk_event_t *eh) {
     for (uint8_t i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
         zmk_split_central_get_peripheral_battery_level(i, &state.level[i]);
         state.connected[i] = prospector_peripheral_connected(i);
+        state.charging[i] = prospector_peripheral_charging(i);
     }
 
     return state;

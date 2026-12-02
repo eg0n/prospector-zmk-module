@@ -24,11 +24,13 @@ static lv_obj_t *peripheral_label;
 struct peripherals_state {
     uint8_t level[PERIPHERAL_COUNT];
     bool connected[PERIPHERAL_COUNT];
+    bool charging[PERIPHERAL_COUNT];
 };
 
 static bool widgets_ready;
 
-static void update_peripheral_display(uint8_t source, uint8_t level, bool connected) {
+static void update_peripheral_display(uint8_t source, uint8_t level, bool connected,
+                                      bool charging) {
     int max_displayed = PERIPHERAL_COUNT > 3 ? 3 : PERIPHERAL_COUNT;
     if (source >= max_displayed) {
         return;
@@ -40,11 +42,17 @@ static void update_peripheral_display(uint8_t source, uint8_t level, bool connec
     }
 
     lv_arc_set_value(arc, connected ? level : 0);
-    lv_obj_set_style_arc_color(arc,
-        lv_color_hex(connected ? DISPLAY_COLOR_ARC_INDICATOR : DISPLAY_COLOR_ARC_BG),
-        LV_PART_INDICATOR);
+    /* Charging takes the theme's accent, as an active modifier does. */
+    uint32_t color = !connected ? DISPLAY_COLOR_ARC_BG
+                     : charging ? DISPLAY_COLOR_MOD_ACTIVE
+                                : DISPLAY_COLOR_ARC_INDICATOR;
+    lv_obj_set_style_arc_color(arc, lv_color_hex(color), LV_PART_INDICATOR);
 
     if (PERIPHERAL_COUNT == 1 && peripheral_label) {
+        lv_obj_set_style_text_color(
+            peripheral_label,
+            lv_color_hex(charging ? DISPLAY_COLOR_MOD_ACTIVE : DISPLAY_COLOR_ARC_INDICATOR),
+            LV_PART_MAIN);
         if (connected && level > 0) {
             lv_label_set_text_fmt(peripheral_label, "%d", level);
         } else {
@@ -66,7 +74,8 @@ static void peripherals_update_cb(struct peripherals_state state) {
     for (int i = 0; i < max_displayed; i++) {
         peripheral_battery[i] = state.level[i];
         peripheral_connected[i] = state.connected[i];
-        update_peripheral_display(i, state.level[i], state.connected[i]);
+        update_peripheral_display(i, state.level[i], state.connected[i],
+                                  state.connected[i] && state.charging[i]);
     }
 }
 
@@ -78,6 +87,7 @@ static struct peripherals_state get_peripherals_state(const zmk_event_t *eh) {
     for (uint8_t i = 0; i < PERIPHERAL_COUNT; i++) {
         zmk_split_central_get_peripheral_battery_level(i, &state.level[i]);
         state.connected[i] = prospector_peripheral_connected(i);
+        state.charging[i] = prospector_peripheral_charging(i);
     }
 
     return state;
